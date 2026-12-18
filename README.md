@@ -1,6 +1,14 @@
 # SteamGridDB Metadata Provider NG
 
+[![GitHub release (latest by date)](https://img.shields.io/github/v/release/gOOvER/Playnite-SteamGridDBMetadataNG?style=flat-square)](https://github.com/gOOvER/Playnite-SteamGridDBMetadataNG/releases)
+[![Website](https://img.shields.io/badge/playnite.goover.dev-Showcase%20%26%20Downloads-ea8024?style=flat-square&logo=googlechrome&logoColor=white)](https://playnite.goover.dev)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support-F16061?style=flat-square&logo=ko-fi&logoColor=white)](https://ko-fi.com/goover)
+[![Discord](https://img.shields.io/badge/Discord-Join%20Community-5865F2?style=flat-square&logo=discord&logoColor=white)](https://dsc.gg/goover)
+
 A metadata provider plugin for [Playnite](https://playnite.link) that leverages the official [SteamGridDB API v2](https://www.steamgriddb.com/api/v2) to download covers, backgrounds (heroes), logos, and icons for your game library.
+
+🌐 **Official Showcase & Direct Downloads**: [https://playnite.goover.dev/](https://playnite.goover.dev/)  
+[GitHub Repository](https://github.com/gOOvER/Playnite-SteamGridDBMetadataNG) | [Issue Tracker](https://github.com/gOOvER/Playnite-SteamGridDBMetadataNG/issues) | [Discord](https://dsc.gg/goover)
 
 ---
 
@@ -70,3 +78,8 @@ The compiled extension `.dll` and assets will be generated in `SGDBMetadata/bin/
 - Originally created by **cooperate**
 - Artwork provided via the [SteamGridDB API](https://www.steamgriddb.com/api/v2)
 - Licensed under the terms of the original project license.
+
+## 💬 Community & Support
+
+[![Discord](https://img.shields.io/badge/Discord-Join%20Community-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://dsc.gg/goover)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20gOOvER-F16061?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/goover)
