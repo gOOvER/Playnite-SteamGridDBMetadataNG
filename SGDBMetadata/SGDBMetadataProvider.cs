@@ -55,7 +55,8 @@ namespace SGDBMetadata
                 case BuiltinExtension.SteamLibrary:
                     // Normal Steam AppIds are within int32 range; mods or demo entries fallback to title search
                     if (int.TryParse(gameId, out _) &&
-                        !options.GameData.Name.EndsWith(demoSuffix, StringComparison.OrdinalIgnoreCase))
+                        (string.IsNullOrEmpty(options.GameData?.Name) ||
+                         !options.GameData.Name.EndsWith(demoSuffix, StringComparison.OrdinalIgnoreCase)))
                     {
                         gamePlatformEnum = "steam";
                     }
@@ -99,10 +100,21 @@ namespace SGDBMetadata
             return fields;
         }
 
+        private bool fuzzySearchAttempted = false;
+
+        private SearchModel EnsureFuzzySearch()
+        {
+            if (!fuzzySearchAttempted && gameSearchItem == null)
+            {
+                fuzzySearchAttempted = true;
+                gameSearchItem = services.getGameSGDBFuzzySearch(CleanupGameName(options.GameData?.Name));
+            }
+            return gameSearchItem;
+        }
+
         private void GetSgdbMetadata()
         {
             ConvertPlayniteGamePluginIdToSGDBPlatformEnum(options.GameData.PluginId, options.GameData.GameId);
-            var cleanedUpGameName = CleanupGameName(options.GameData.Name);
 
             if (!options.IsBackgroundDownload)
             {
@@ -115,7 +127,7 @@ namespace SGDBMetadata
             {
                 if (string.IsNullOrEmpty(gamePlatformEnum))
                 {
-                    gameSearchItem = services.getGameSGDBFuzzySearch(cleanedUpGameName);
+                    EnsureFuzzySearch();
                 }
             }
         }
@@ -169,6 +181,11 @@ namespace SGDBMetadata
 
         public override MetadataFile GetCoverImage(GetMetadataFieldArgs args)
         {
+            if (args.CancelToken.IsCancellationRequested)
+            {
+                return base.GetCoverImage(args);
+            }
+
             if (options.IsBackgroundDownload)
             {
                 // 1. Try platform lookup if available
@@ -177,12 +194,7 @@ namespace SGDBMetadata
                 // 2. Fallback to game title search if platform search gave no results
                 if (string.IsNullOrEmpty(gameUrl) && settings.FallbackToTitleSearch)
                 {
-                    if (gameSearchItem == null)
-                    {
-                        gameSearchItem = services.getGameSGDBFuzzySearch(CleanupGameName(options.GameData.Name));
-                    }
-
-                    if (gameSearchItem != null)
+                    if (EnsureFuzzySearch() != null)
                     {
                         gameUrl = services.getCoverImageUrl(gameSearchItem, null, null);
                     }
@@ -223,18 +235,18 @@ namespace SGDBMetadata
 
         public override MetadataFile GetBackgroundImage(GetMetadataFieldArgs args)
         {
+            if (args.CancelToken.IsCancellationRequested)
+            {
+                return base.GetBackgroundImage(args);
+            }
+
             if (options.IsBackgroundDownload)
             {
                 string gameUrl = services.getHeroImageUrl(gameSearchItem, gamePlatformEnum, options.GameData.GameId);
 
                 if (string.IsNullOrEmpty(gameUrl) && settings.FallbackToTitleSearch)
                 {
-                    if (gameSearchItem == null)
-                    {
-                        gameSearchItem = services.getGameSGDBFuzzySearch(CleanupGameName(options.GameData.Name));
-                    }
-
-                    if (gameSearchItem != null)
+                    if (EnsureFuzzySearch() != null)
                     {
                         gameUrl = services.getHeroImageUrl(gameSearchItem, null, null);
                     }
@@ -273,6 +285,11 @@ namespace SGDBMetadata
 
         public override MetadataFile GetIcon(GetMetadataFieldArgs args)
         {
+            if (args.CancelToken.IsCancellationRequested)
+            {
+                return base.GetIcon(args);
+            }
+
             bool useLogos = settings.IconAssetSelection == "logos";
 
             if (options.IsBackgroundDownload)
@@ -283,12 +300,7 @@ namespace SGDBMetadata
 
                 if (string.IsNullOrEmpty(gameUrl) && settings.FallbackToTitleSearch)
                 {
-                    if (gameSearchItem == null)
-                    {
-                        gameSearchItem = services.getGameSGDBFuzzySearch(CleanupGameName(options.GameData.Name));
-                    }
-
-                    if (gameSearchItem != null)
+                    if (EnsureFuzzySearch() != null)
                     {
                         gameUrl = useLogos
                             ? services.getLogoImageUrl(gameSearchItem, null, null)
@@ -367,7 +379,7 @@ namespace SGDBMetadata
 
         public override IEnumerable<Link> GetLinks(GetMetadataFieldArgs args)
         {
-            if (!settings.AddSteamGridDbLink)
+            if (args.CancelToken.IsCancellationRequested || !settings.AddSteamGridDbLink)
             {
                 return base.GetLinks(args);
             }
@@ -408,8 +420,7 @@ namespace SGDBMetadata
 
             if (settings.FallbackToTitleSearch)
             {
-                gameSearchItem = services.getGameSGDBFuzzySearch(CleanupGameName(options.GameData.Name));
-                if (gameSearchItem != null && gameSearchItem.id > 0)
+                if (EnsureFuzzySearch() != null && gameSearchItem.id > 0)
                 {
                     return gameSearchItem.id;
                 }

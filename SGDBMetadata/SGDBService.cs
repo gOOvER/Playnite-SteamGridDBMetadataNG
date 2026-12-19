@@ -4,6 +4,7 @@ using RestSharp;
 using RestSharp.Authenticators;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Threading;
 
@@ -15,19 +16,27 @@ namespace SGDBMetadata
         private const string BaseUrl = "https://www.steamgriddb.com/api/v2/";
 
         private readonly RestClient client;
+        private readonly object authLock = new object();
         private SGDBMetadataSettings settings;
 
         public SgdbServiceClient(SGDBMetadataSettings settings)
         {
             this.settings = settings ?? new SGDBMetadataSettings();
-            client = new RestClient(BaseUrl);
+            client = new RestClient(BaseUrl)
+            {
+                Timeout = 15000,
+                UserAgent = "Playnite-SteamGridDBMetadataNG/2.0.0"
+            };
             UpdateAuthenticator();
         }
 
         public void UpdateSettings(SGDBMetadataSettings newSettings)
         {
-            settings = newSettings ?? new SGDBMetadataSettings();
-            UpdateAuthenticator();
+            lock (authLock)
+            {
+                settings = newSettings ?? new SGDBMetadataSettings();
+                UpdateAuthenticator();
+            }
         }
 
         private void UpdateAuthenticator()
@@ -44,6 +53,12 @@ namespace SGDBMetadata
 
         public T Execute<T>(RestRequest request) where T : new()
         {
+            if (string.IsNullOrWhiteSpace(settings?.ApiKey))
+            {
+                logger.Debug("SteamGridDB API key is empty; skipping request.");
+                return default;
+            }
+
             request.OnBeforeDeserialization = resp => { resp.ContentType = "application/json"; };
 
             var fullUrl = client.BuildUri(request);
@@ -51,11 +66,18 @@ namespace SGDBMetadata
 
             var response = client.Execute(request);
 
-            // Handle HTTP 429 Too Many Requests (Rate Limiting) with one backoff retry
+            // Handle HTTP 429 Too Many Requests (Rate Limiting) with Retry-After support
             if (response.StatusCode == (HttpStatusCode)429)
             {
-                logger.Warn("SteamGridDB rate limit reached (HTTP 429). Retrying after 1.5 seconds...");
-                Thread.Sleep(1500);
+                int waitMs = 2000;
+                var retryAfter = response.Headers?.FirstOrDefault(h =>
+                    string.Equals(h.Name, "Retry-After", StringComparison.OrdinalIgnoreCase))?.Value?.ToString();
+                if (int.TryParse(retryAfter, out int seconds) && seconds > 0)
+                {
+                    waitMs = Math.Min(30000, Math.Max(1000, seconds * 1000));
+                }
+                logger.Warn($"SteamGridDB rate limit reached (HTTP 429). Retrying after {waitMs}ms...");
+                Thread.Sleep(waitMs);
                 response = client.Execute(request);
             }
 
@@ -74,6 +96,12 @@ namespace SGDBMetadata
             if (response.ErrorException != null)
             {
                 logger.Error(response.ErrorException, $"SteamGridDB request error for {fullUrl}: {response.ErrorMessage}");
+                return default;
+            }
+
+            if (!response.IsSuccessful)
+            {
+                logger.Warn($"SteamGridDB HTTP {(int)response.StatusCode} ({response.StatusDescription}) for {fullUrl}");
                 return default;
             }
 
@@ -140,9 +168,8 @@ namespace SGDBMetadata
             }
 
             logger.Debug($"getSGDBGames: {searchName}");
-            var escapedName = Uri.EscapeDataString(searchName.Trim());
             var request = new RestRequest("search/autocomplete/{searchName}", Method.GET);
-            request.AddUrlSegment("searchName", escapedName);
+            request.AddUrlSegment("searchName", searchName.Trim());
             return Execute<ResponseModel<SearchModel>>(request) ?? new ResponseModel<SearchModel>();
         }
 
@@ -215,14 +242,7 @@ namespace SGDBMetadata
             }
             if (!string.IsNullOrEmpty(settings.CoverEpilepsy))
             {
-                if (settings.CoverEpilepsy == "any" || settings.CoverEpilepsy == "true")
-                {
-                    request.AddQueryParameter("epilepsy", "true");
-                }
-                else
-                {
-                    request.AddQueryParameter("epilepsy", "false");
-                }
+                request.AddQueryParameter("epilepsy", settings.CoverEpilepsy);
             }
         }
 
@@ -270,14 +290,7 @@ namespace SGDBMetadata
             }
             if (!string.IsNullOrEmpty(settings.BackgroundEpilepsy))
             {
-                if (settings.BackgroundEpilepsy == "any" || settings.BackgroundEpilepsy == "true")
-                {
-                    request.AddQueryParameter("epilepsy", "true");
-                }
-                else
-                {
-                    request.AddQueryParameter("epilepsy", "false");
-                }
+                request.AddQueryParameter("epilepsy", settings.BackgroundEpilepsy);
             }
         }
 
@@ -285,7 +298,7 @@ namespace SGDBMetadata
         {
             var request = new RestRequest("logos/game/{gameId}", Method.GET);
             request.AddUrlSegment("gameId", gameId.ToString());
-            ApplyIconOrLogoFilters(request);
+            ApplyIconOrLogoFilters(request, isLogo: true);
 
             return paged ? ExecutePaged<MediaModel>(request) : (Execute<ResponseModel<MediaModel>>(request) ?? new ResponseModel<MediaModel>());
         }
@@ -295,7 +308,7 @@ namespace SGDBMetadata
             var request = new RestRequest("logos/{platform}/{gameId}", Method.GET);
             request.AddUrlSegment("platform", platform);
             request.AddUrlSegment("gameId", gameId);
-            ApplyIconOrLogoFilters(request);
+            ApplyIconOrLogoFilters(request, isLogo: true);
 
             return paged ? ExecutePaged<MediaModel>(request) : (Execute<ResponseModel<MediaModel>>(request) ?? new ResponseModel<MediaModel>());
         }
@@ -304,7 +317,7 @@ namespace SGDBMetadata
         {
             var request = new RestRequest("icons/game/{gameId}", Method.GET);
             request.AddUrlSegment("gameId", gameId.ToString());
-            ApplyIconOrLogoFilters(request);
+            ApplyIconOrLogoFilters(request, isLogo: false);
 
             return paged ? ExecutePaged<MediaModel>(request) : (Execute<ResponseModel<MediaModel>>(request) ?? new ResponseModel<MediaModel>());
         }
@@ -314,16 +327,21 @@ namespace SGDBMetadata
             var request = new RestRequest("icons/{platform}/{gameId}", Method.GET);
             request.AddUrlSegment("platform", platform);
             request.AddUrlSegment("gameId", gameId);
-            ApplyIconOrLogoFilters(request);
+            ApplyIconOrLogoFilters(request, isLogo: false);
 
             return paged ? ExecutePaged<MediaModel>(request) : (Execute<ResponseModel<MediaModel>>(request) ?? new ResponseModel<MediaModel>());
         }
 
-        private void ApplyIconOrLogoFilters(RestRequest request)
+        private void ApplyIconOrLogoFilters(RestRequest request, bool isLogo)
         {
             if (settings.IconStyle != "any")
             {
-                request.AddQueryParameter("styles", settings.IconStyle);
+                // Icons API only supports 'official' and 'custom'; skip logo-only styles ('white', 'black')
+                if (isLogo || (!string.Equals(settings.IconStyle, "white", StringComparison.OrdinalIgnoreCase) &&
+                               !string.Equals(settings.IconStyle, "black", StringComparison.OrdinalIgnoreCase)))
+                {
+                    request.AddQueryParameter("styles", settings.IconStyle);
+                }
             }
             if (settings.IconType != "any")
             {
@@ -339,14 +357,7 @@ namespace SGDBMetadata
             }
             if (!string.IsNullOrEmpty(settings.IconEpilepsy))
             {
-                if (settings.IconEpilepsy == "any" || settings.IconEpilepsy == "true")
-                {
-                    request.AddQueryParameter("epilepsy", "true");
-                }
-                else
-                {
-                    request.AddQueryParameter("epilepsy", "false");
-                }
+                request.AddQueryParameter("epilepsy", settings.IconEpilepsy);
             }
         }
 

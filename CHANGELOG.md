@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [Unreleased]
+
+### Fixed
+- **Double URL-Encoding in Title Search**: Removed redundant `Uri.EscapeDataString` before RestSharp `AddUrlSegment` in `SGDBService.getSGDBGames()` so multi-word and punctuated game titles match properly instead of sending `%2520`.
+- **Epilepsy `"any"` Filter**: Fixed `ApplyCoverFilters`, `ApplyHeroFilters`, and `ApplyIconOrLogoFilters` sending `epilepsy=true` when `"any"` was selected (which filtered down to epilepsy-tagged assets only).
+- **Icon Style Query Parameter**: Skipped logo-only styles (`white`, `black`) when querying the `/icons/*` endpoint.
+- **Null Game Name Crash**: Added null check on `options.GameData?.Name` in `ConvertPlayniteGamePluginIdToSGDBPlatformEnum`.
+- **HTTP Error, Rate-Limit & Empty Key Handling**: Added 15s timeout, `User-Agent`, early short-circuit when API key is blank, `Retry-After` header support on HTTP 429, `!response.IsSuccessful` check before JSON parsing, and lock around settings updates.
+- **Repeated Fuzzy Searches & Cancellation**: Cached fuzzy search attempts per game (eliminating up to 4× duplicate autocomplete calls on unmatched games) and respected `args.CancelToken`.
+- **Version Supersedes Legacy 1.2**: Bumped version to `2.0.0` so Playnite cleanly updates from legacy upstream `1.2`.
+
 ## [1.0.1] - 2026-10-18
 
 ### Added
